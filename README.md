@@ -3,7 +3,7 @@
 [![Coded with Claude Code](https://vibecoded.fyi/badges/flat/agents/claude-code.svg)](https://vibecoded.fyi/)
 
 A small macOS daemon that watches the clipboard for GitHub pull request URLs
-(and Claude artifact URLs) and rewrites them as rich links. Copy
+(and Claude artifact and Google Docs URLs) and rewrites them as rich links. Copy
 
     https://github.com/org/repo/pull/123
 
@@ -33,13 +33,28 @@ is showing it (or the tab is still loading), the clipboard is left as the plain
 URL. The first lookup triggers a macOS prompt to let the daemon control Google
 Chrome (System Settings > Privacy & Security > Automation).
 
+### Google Docs
+
+So do Google Docs, Sheets and Slides links. Copy
+
+    https://docs.google.com/document/d/195j9eDD3ccgjQRttHhJPymLJUCOUjs-jmwTrekvdjFE/edit?tab=t.0
+
+and rich-text destinations paste
+`:google: <a href="https://docs.google.com/document/d/195j9…/edit?tab=t.0">Docs API Quickstart</a>`.
+
+For files shared with "anyone with the link", the title is fetched from Google
+directly, without credentials. Restricted files answer with a 401 or the
+sign-in page instead, so their title is read from the Google Chrome tab that
+has the file open, as for artifacts; if there is no such tab the clipboard is
+left as the plain URL.
+
 ## Requirements
 
 - macOS 13+
 - Swift toolchain (Xcode or Command Line Tools)
 - [GitHub CLI](https://cli.github.com) (`gh`), authenticated via `gh auth login`
   or `GITHUB_TOKEN`. Looked up on `PATH`, then `/opt/homebrew/bin` and `/usr/local/bin`.
-- Google Chrome, for Claude artifact links only
+- Google Chrome, for Claude artifact links and restricted Google Docs files
 
 ## Usage
 

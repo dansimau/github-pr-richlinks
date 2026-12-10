@@ -60,6 +60,11 @@ public enum RichLink {
         ":claude: <a href=\"\(escape(link.originalURL))\">\(escape(title))</a>"
     }
 
+    /// HTML fragment for a Google Docs, Sheets or Slides link.
+    public static func html(for link: GoogleDocLink, title: String) -> String {
+        ":google: <a href=\"\(escape(link.originalURL))\">\(escape(title))</a>"
+    }
+
     public static func escape(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;")
          .replacingOccurrences(of: "<", with: "&lt;")
