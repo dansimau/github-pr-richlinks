@@ -27,11 +27,20 @@ install: release
 uninstall: stop
 	rm -f $(BINDIR)/$(NAME) $(AGENT)
 
+# If the agent is already loaded, bootstrap fails with "Input/output error";
+# restart it instead so a freshly installed binary is picked up.
 start:
-	launchctl bootstrap gui/$$(id -u) $(AGENT)
+	@if launchctl print gui/$$(id -u)/$(LABEL) >/dev/null 2>&1; then \
+	    echo "$(LABEL) is already loaded; restarting it"; \
+	    launchctl kickstart -k gui/$$(id -u)/$(LABEL); \
+	else \
+	    launchctl bootstrap gui/$$(id -u) $(AGENT); \
+	fi
 
+# bootout returns before the agent is gone, and bootstrap fails until it is.
 stop:
 	-launchctl bootout gui/$$(id -u)/$(LABEL) 2>/dev/null
+	@while launchctl print gui/$$(id -u)/$(LABEL) >/dev/null 2>&1; do sleep 0.2; done
 
 restart: stop start
 
