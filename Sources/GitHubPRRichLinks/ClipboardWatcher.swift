@@ -1,12 +1,11 @@
 import AppKit
 import Foundation
 
-/// Polls a pasteboard and rewrites GitHub PR, Claude artifact and Google Docs URLs as rich links.
+/// Polls a pasteboard and rewrites GitHub PR URLs, and page URLs of known sites, as rich links.
 @MainActor
 public final class ClipboardWatcher {
     public typealias Fetcher = @Sendable (PRLink) throws -> PRInfo
-    public typealias ArtifactTitleFetcher = @Sendable (ArtifactLink) throws -> String
-    public typealias DocTitleFetcher = @Sendable (GoogleDocLink) throws -> String
+    public typealias PageTitleFetcher = @Sendable (PageLink) throws -> String
 
     /// What ends up on the pasteboard for a recognised URL.
     private struct Rendered: Sendable {
@@ -17,8 +16,8 @@ public final class ClipboardWatcher {
     private let pasteboard: NSPasteboard
     private let interval: TimeInterval
     private let fetch: Fetcher
-    private let fetchArtifactTitle: ArtifactTitleFetcher
-    private let fetchDocTitle: DocTitleFetcher
+    private let sites: [Site]
+    private let fetchPageTitle: PageTitleFetcher
     private var lastChangeCount: Int
     private var timer: Timer?
 
@@ -26,14 +25,14 @@ public final class ClipboardWatcher {
         pasteboard: NSPasteboard = .general,
         interval: TimeInterval = 0.5,
         fetch: @escaping Fetcher = { link in try GitHub.fetch(link) },
-        fetchArtifactTitle: @escaping ArtifactTitleFetcher = { link in try ArtifactTitle.fetch(link) },
-        fetchDocTitle: @escaping DocTitleFetcher = { link in try GoogleDocs.title(for: link) }
+        sites: [Site] = Site.all,
+        fetchPageTitle: @escaping PageTitleFetcher = { link in try PageTitle.fetch(link) }
     ) {
         self.pasteboard = pasteboard
         self.interval = interval
         self.fetch = fetch
-        self.fetchArtifactTitle = fetchArtifactTitle
-        self.fetchDocTitle = fetchDocTitle
+        self.sites = sites
+        self.fetchPageTitle = fetchPageTitle
         self.lastChangeCount = pasteboard.changeCount
     }
 
@@ -46,7 +45,7 @@ public final class ClipboardWatcher {
         self.timer = timer
     }
 
-    /// Checks the pasteboard once. If a new PR, artifact or Google Docs URL is present, returns the task
+    /// Checks the pasteboard once. If a new PR or known-site URL is present, returns the task
     /// that fetches its details and rewrites the pasteboard; otherwise returns nil.
     @discardableResult
     public func tick() -> Task<Void, Never>? {
@@ -69,17 +68,9 @@ public final class ClipboardWatcher {
                 let info = try fetch(link)
                 return Rendered(html: RichLink.html(for: link, info: info), label: RichLink.label(for: info))
             }
-        } else if let link = ArtifactLink.parse(text) {
-            Log.info("artifact URL copied: \(link.originalURL)")
-            let fetchTitle = self.fetchArtifactTitle
-            url = link.originalURL
-            render = {
-                let title = try fetchTitle(link)
-                return Rendered(html: RichLink.html(for: link, title: title), label: title)
-            }
-        } else if let link = GoogleDocLink.parse(text) {
-            Log.info("Google Docs URL copied: \(link.originalURL)")
-            let fetchTitle = self.fetchDocTitle
+        } else if let link = PageLink.parse(text, sites: sites) {
+            Log.info("\(link.site.name) URL copied: \(link.originalURL)")
+            let fetchTitle = self.fetchPageTitle
             url = link.originalURL
             render = {
                 let title = try fetchTitle(link)

@@ -13,10 +13,10 @@ get
   :pull-request: (repo) <a href="URL">Title [+added -removed]</a>
   :claude: <a href="URL">Artifact title</a>
   :google: <a href="URL">Document title</a>
-while plain-text contexts still get the raw URL. Artifact titles are read from
-the Google Chrome tab that has the artifact open, else from Chrome's history,
-else by loading the artifact in a hidden Chrome window. Google Docs titles are
-read the same way, so they work for files that are not readable without signing in.
+while plain-text contexts still get the raw URL. Artifact and Google Docs
+titles come from Google Chrome's browsing history, so the page must have been
+opened in Chrome; otherwise the page is fetched without credentials, which
+only works for public ones.
 
 Options:
   --interval SECONDS  Poll interval (default 0.5)
@@ -58,10 +58,8 @@ if let renderURL {
     do {
         if let link = PRLink.parse(renderURL) {
             print(RichLink.html(for: link, info: try GitHub.fetch(link)))
-        } else if let link = ArtifactLink.parse(renderURL) {
-            print(RichLink.html(for: link, title: try ArtifactTitle.fetch(link)))
-        } else if let link = GoogleDocLink.parse(renderURL) {
-            print(RichLink.html(for: link, title: try GoogleDocs.title(for: link)))
+        } else if let link = PageLink.parse(renderURL) {
+            print(RichLink.html(for: link, title: try PageTitle.fetch(link)))
         } else {
             fail("not a GitHub PR, Claude artifact or Google Docs URL: \(renderURL)")
         }

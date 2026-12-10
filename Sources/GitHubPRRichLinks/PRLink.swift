@@ -55,14 +55,9 @@ public enum RichLink {
         ":pull-request: (\(escape(link.repo))) <a href=\"\(escape(link.originalURL))\">\(escape(label(for: info)))</a>"
     }
 
-    /// HTML fragment for a Claude artifact link.
-    public static func html(for link: ArtifactLink, title: String) -> String {
-        ":claude: <a href=\"\(escape(link.originalURL))\">\(escape(title))</a>"
-    }
-
-    /// HTML fragment for a Google Docs, Sheets or Slides link.
-    public static func html(for link: GoogleDocLink, title: String) -> String {
-        ":google: <a href=\"\(escape(link.originalURL))\">\(escape(title))</a>"
+    /// HTML fragment for a page on a known site: its emoji and the titled link.
+    public static func html(for link: PageLink, title: String) -> String {
+        "\(link.site.emoji) <a href=\"\(escape(link.originalURL))\">\(escape(title))</a>"
     }
 
     public static func escape(_ s: String) -> String {

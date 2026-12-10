@@ -9,26 +9,11 @@ public enum ChromeHistory {
     public static let defaultRoot = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Google/Chrome")
 
-    /// What to look for: visited URLs that start with `urlPrefix`, contain `id` and satisfy
-    /// `matches`. `clean` turns a recorded tab title into the page's name, or nil to skip it.
-    struct Query {
-        let urlPrefix: String
-        let id: String
-        let matches: (String) -> Bool
-        let clean: (String) -> String?
-    }
-
-    /// Returns the most recently recorded title for `link` across every Chrome profile under `root`.
-    public static func title(for link: ArtifactLink, root: URL = defaultRoot) -> String? {
-        title(
-            for: Query(urlPrefix: "https://claude.ai/", id: link.id, matches: link.matches(tabURL:), clean: ChromeTabs.clean),
-            root: root)
-    }
-
-    static func title(for query: Query, root: URL) -> String? {
+    /// Returns the most recently recorded title for the page across every Chrome profile under `root`.
+    public static func title(for link: PageLink, root: URL = defaultRoot) -> String? {
         for file in historyFiles(in: root) {
             do {
-                if let title = try title(for: query, historyFile: file) { return title }
+                if let title = try title(for: link, historyFile: file) { return title }
             } catch {
                 Log.debug("could not read \(file.path): \(error)")
             }
@@ -46,7 +31,7 @@ public enum ChromeHistory {
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    static func title(for query: Query, historyFile: URL) throws -> String? {
+    static func title(for link: PageLink, historyFile: URL) throws -> String? {
         // Chrome holds a lock on the database while it runs. `immutable=1` reads it without
         // taking locks; a read that races one of Chrome's writes fails or misses the newest
         // rows, which is no worse than the title not being in the history.
@@ -71,15 +56,16 @@ public enum ChromeHistory {
         defer { sqlite3_finalize(statement) }
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw HistoryError(db) }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        sqlite3_bind_text(statement, 1, query.urlPrefix, -1, transient)
-        sqlite3_bind_text(statement, 2, query.id, -1, transient)
+        sqlite3_bind_text(statement, 1, link.origin, -1, transient)
+        // The longest part of the page's identity narrows the rows; `matches` decides.
+        sqlite3_bind_text(statement, 2, link.key.max { $0.count < $1.count } ?? "", -1, transient)
 
         while true {
             switch sqlite3_step(statement) {
             case SQLITE_ROW:
                 guard let url = sqlite3_column_text(statement, 0), let title = sqlite3_column_text(statement, 1),
-                      query.matches(String(cString: url)),
-                      let cleaned = query.clean(String(cString: title))
+                      link.matches(url: String(cString: url)),
+                      let cleaned = link.site.clean(title: String(cString: title))
                 else { continue }
                 return cleaned
             case SQLITE_DONE:

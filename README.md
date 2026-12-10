@@ -18,47 +18,34 @@ Rich-text destinations (Slack, Notes, Google Docs, Mail) paste the titled link
 with the diff stats; plain-text destinations (terminals, editors, URL bars)
 still get the raw URL.
 
-### Claude artifacts
+### Other sites
 
-Claude artifact links get the same treatment. Copy
+Page links on a few other sites get the same treatment, with the site's emoji
+and the page's title:
 
-    https://claude.ai/artifact/T1LYkmCE7aXds8iHA4Lw8d?sk=…
+| Copied URL | Rich-text paste |
+| ---------- | --------------- |
+| `https://claude.ai/artifact/T1LYkmCE7aXds8iHA4Lw8d?sk=…` | `:claude: <a href="…">AI Task Force Tracker</a>` |
+| `https://docs.google.com/document/d/195j9…/edit?tab=t.0` (also Sheets and Slides) | `:google: <a href="…">Docs API Quickstart</a>` |
 
-and rich-text destinations paste
-`:claude: <a href="https://claude.ai/artifact/T1LYkmCE7aXds8iHA4Lw8d?sk=…">AI Task Force Tracker</a>`.
+The title is found the same way for every site:
 
-claude.ai doesn't serve artifact titles to non-browser clients, so the title
-comes from Google Chrome, from the first of these that has it:
+1. **Google Chrome's browsing history.** Chrome records the title of every
+   page it shows, so any page you have opened in Chrome (in any profile) has
+   its title there, including pages that need your login. The title is the one
+   Chrome last saw, so a since-renamed page gets its old name. Chrome saves
+   history every few seconds, so a page opened for the first time a moment ago
+   may not be there yet.
+2. **Fetching the page**, without credentials, and reading its `og:title` or
+   `<title>`. This works for public pages only, e.g. a Google Doc shared with
+   "anyone with the link". Claude artifacts never serve their title this way.
 
-1. An open Chrome tab showing the artifact.
-2. Chrome's browsing history, if the artifact was opened before (any profile).
-   The title is the one Chrome last saw, so a since-renamed artifact gets its
-   old name.
-3. A hidden Chrome window that loads the artifact with your claude.ai session
-   and is closed again once the title is known (about a second). Chrome can't
-   open a window without coming to the front, so it is in front for a moment
-   before the app you were using is reactivated. Skipped when Chrome isn't
-   running.
+If neither yields a title, the clipboard is left as the plain URL.
 
-If none of them yields a title, the clipboard is left as the plain URL. The
-first lookup triggers a macOS prompt to let the daemon control Google Chrome
-(System Settings > Privacy & Security > Automation).
-
-### Google Docs
-
-So do Google Docs, Sheets and Slides links. Copy
-
-    https://docs.google.com/document/d/195j9eDD3ccgjQRttHhJPymLJUCOUjs-jmwTrekvdjFE/edit?tab=t.0
-
-and rich-text destinations paste
-`:google: <a href="https://docs.google.com/document/d/195j9…/edit?tab=t.0">Docs API Quickstart</a>`.
-
-For files shared with "anyone with the link", the title is fetched from Google
-directly, without credentials. Restricted files answer with a 401 or the
-sign-in page instead, so their title comes from Google Chrome in the same
-three steps as for artifacts: an open tab, then Chrome's history, then a hidden
-window that loads the file with your Google session. A file your account
-cannot open, or one that doesn't exist, leaves the clipboard as the plain URL.
+A site is one entry in `Site.all` (`Sources/GitHubPRRichLinks/Site.swift`):
+its emoji, a URL pattern whose capture groups identify the page, the suffix
+the site appends to browser titles (` - Google Docs`), and titles to ignore
+(placeholders and error pages).
 
 ## Requirements
 
@@ -66,7 +53,7 @@ cannot open, or one that doesn't exist, leaves the clipboard as the plain URL.
 - Swift toolchain (Xcode or Command Line Tools)
 - [GitHub CLI](https://cli.github.com) (`gh`), authenticated via `gh auth login`
   or `GITHUB_TOKEN`. Looked up on `PATH`, then `/opt/homebrew/bin` and `/usr/local/bin`.
-- Google Chrome, for Claude artifact links and restricted Google Docs files
+- Google Chrome, for links to pages that are not public (its history is only read, Chrome need not be running)
 
 ## Usage
 
