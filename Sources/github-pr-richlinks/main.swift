@@ -14,8 +14,9 @@ get
   :claude: <a href="URL">Artifact title</a>
   :google: <a href="URL">Document title</a>
 while plain-text contexts still get the raw URL. Artifact titles are read from
-the Google Chrome tab that has the artifact open; so are the titles of Google
-Docs files that are not readable without signing in.
+the Google Chrome tab that has the artifact open, else from Chrome's history,
+else by loading the artifact in a hidden Chrome window. Google Docs titles are
+read the same way, so they work for files that are not readable without signing in.
 
 Options:
   --interval SECONDS  Poll interval (default 0.5)
@@ -58,7 +59,7 @@ if let renderURL {
         if let link = PRLink.parse(renderURL) {
             print(RichLink.html(for: link, info: try GitHub.fetch(link)))
         } else if let link = ArtifactLink.parse(renderURL) {
-            print(RichLink.html(for: link, title: try ChromeTabs.title(for: link)))
+            print(RichLink.html(for: link, title: try ArtifactTitle.fetch(link)))
         } else if let link = GoogleDocLink.parse(renderURL) {
             print(RichLink.html(for: link, title: try GoogleDocs.title(for: link)))
         } else {

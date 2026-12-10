@@ -27,11 +27,22 @@ Claude artifact links get the same treatment. Copy
 and rich-text destinations paste
 `:claude: <a href="https://claude.ai/artifact/T1LYkmCE7aXds8iHA4Lw8d?sk=…">AI Task Force Tracker</a>`.
 
-claude.ai doesn't serve artifact titles to non-browser clients, so the title is
-read from the Google Chrome tab that has the artifact open. If no Chrome tab
-is showing it (or the tab is still loading), the clipboard is left as the plain
-URL. The first lookup triggers a macOS prompt to let the daemon control Google
-Chrome (System Settings > Privacy & Security > Automation).
+claude.ai doesn't serve artifact titles to non-browser clients, so the title
+comes from Google Chrome, from the first of these that has it:
+
+1. An open Chrome tab showing the artifact.
+2. Chrome's browsing history, if the artifact was opened before (any profile).
+   The title is the one Chrome last saw, so a since-renamed artifact gets its
+   old name.
+3. A hidden Chrome window that loads the artifact with your claude.ai session
+   and is closed again once the title is known (about a second). Chrome can't
+   open a window without coming to the front, so it is in front for a moment
+   before the app you were using is reactivated. Skipped when Chrome isn't
+   running.
+
+If none of them yields a title, the clipboard is left as the plain URL. The
+first lookup triggers a macOS prompt to let the daemon control Google Chrome
+(System Settings > Privacy & Security > Automation).
 
 ### Google Docs
 

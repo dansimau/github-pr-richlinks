@@ -33,12 +33,14 @@ public struct ArtifactLink: Equatable, Sendable {
 
 public enum ArtifactError: Error, Equatable, CustomStringConvertible {
     case chromeFailed(String)
+    case chromeNotRunning
     case tabNotFound
     case titleNotLoaded
 
     public var description: String {
         switch self {
         case .chromeFailed(let detail): return "could not read Google Chrome's tabs: \(detail)"
+        case .chromeNotRunning: return "Google Chrome is not running, so the artifact cannot be loaded to read its title"
         case .tabNotFound: return "artifact is not open in a Google Chrome tab, so its title is unknown"
         case .titleNotLoaded: return "the artifact's Chrome tab has not loaded its title yet"
         }
@@ -62,7 +64,7 @@ private final class EventFailureRecorder: NSObject, SBApplicationDelegate {
     func eventDidFail(_ event: UnsafePointer<AppleEvent>, withError error: Error) -> Any? {
         let nsError = error as NSError
         failure = nsError.code == -1743
-            ? "not allowed to control Google Chrome; enable it under System Settings > Privacy & Security > Automation"
+            ? ChromeTabs.notAllowedMessage
             : "\(nsError.localizedDescription) (\(nsError.code))"
         return nil
     }
@@ -85,6 +87,8 @@ public enum ChromeTabs {
 
     public static let bundleIdentifier = "com.google.Chrome"
     public static let defaultTimeout: TimeInterval = 10
+    static let notAllowedMessage =
+        "not allowed to control Google Chrome; enable it under System Settings > Privacy & Security > Automation"
 
     /// Returns the title of the Chrome tab showing `link`.
     public static func title(for link: ArtifactLink, timeout: TimeInterval = defaultTimeout) throws -> String {
@@ -134,13 +138,43 @@ public enum ChromeTabs {
     }
 
     private static let siteSuffix = #/\s+[-–—|]\s+Claude$/#
-    private static let placeholders: Set<String> = ["", "Claude", "Claude Artifact", "claude.ai"]
+    static let placeholders: Set<String> = ["", "Claude", "Claude Artifact", "claude.ai"]
 
-    /// Strips the ` - Claude` site suffix; returns nil for the placeholder shown while loading.
+    /// Titles claude.ai shows instead of an artifact, e.g. for a deleted one.
+    static let errorPages: Set<String> = ["Page not found"]
+
+    /// Strips the ` - Claude` site suffix; returns nil for the placeholder shown while loading
+    /// (a fixed name, or the URL with or without its scheme).
     public static func clean(_ tabTitle: String) -> String? {
         let title = tabTitle
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacing(siteSuffix, with: "")
-        return placeholders.contains(title) || title.hasPrefix("https://") ? nil : title
+        return placeholders.contains(title) || errorPages.contains(title) || title.hasPrefix("https://") || title.hasPrefix("claude.ai/") ? nil : title
+    }
+}
+
+/// Finds an artifact's title, trying the least intrusive source first.
+public enum ArtifactTitle {
+    public typealias Source = (ArtifactLink) throws -> String
+
+    /// Looks in open Chrome tabs, then Chrome's history, and finally loads the artifact
+    /// in a hidden Chrome window. Throws the last source's error if none has the title.
+    public static func fetch(
+        _ link: ArtifactLink,
+        openTab: Source = { try ChromeTabs.title(for: $0) },
+        history: (ArtifactLink) -> String? = { ChromeHistory.title(for: $0) },
+        backgroundWindow: Source = { try ChromeBackgroundWindow.title(for: $0) }
+    ) throws -> String {
+        do {
+            return try openTab(link)
+        } catch {
+            Log.debug("no title from open tabs: \(error)")
+        }
+        if let title = history(link) {
+            Log.info("artifact is not open in a tab; using its title from Chrome's history")
+            return title
+        }
+        Log.info("artifact is not open in a tab or in Chrome's history; loading it in a hidden Chrome window")
+        return try backgroundWindow(link)
     }
 }

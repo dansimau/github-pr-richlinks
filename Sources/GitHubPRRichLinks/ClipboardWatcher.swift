@@ -26,7 +26,7 @@ public final class ClipboardWatcher {
         pasteboard: NSPasteboard = .general,
         interval: TimeInterval = 0.5,
         fetch: @escaping Fetcher = { link in try GitHub.fetch(link) },
-        fetchArtifactTitle: @escaping ArtifactTitleFetcher = { link in try ChromeTabs.title(for: link) },
+        fetchArtifactTitle: @escaping ArtifactTitleFetcher = { link in try ArtifactTitle.fetch(link) },
         fetchDocTitle: @escaping DocTitleFetcher = { link in try GoogleDocs.title(for: link) }
     ) {
         self.pasteboard = pasteboard

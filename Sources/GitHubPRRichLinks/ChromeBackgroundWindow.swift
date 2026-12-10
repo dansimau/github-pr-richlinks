@@ -1,0 +1,112 @@
+import AppKit
+import Foundation
+
+/// Loads an artifact in a hidden Google Chrome window to read its title.
+///
+/// The window belongs to the running Chrome, so the page loads with the user's claude.ai
+/// session. Chrome has no way to create a window without coming to the front and showing
+/// it once a page loads, so the window is one pixel in a screen corner, hidden again
+/// straight away, and the app that was in front is reactivated.
+public enum ChromeBackgroundWindow {
+    public static let defaultTimeout: TimeInterval = 10
+    static let pollInterval: TimeInterval = 0.25
+
+    /// Opens `url` in a new hidden window and returns the window's id.
+    static let openScript = """
+        on run argv
+            tell application id "\(ChromeTabs.bundleIdentifier)"
+                -- Chrome moves the window up to the bottom edge of the screen.
+                set w to make new window with properties {visible:false, bounds:{0, 20000, 1, 20001}}
+                try
+                    set URL of active tab of w to item 1 of argv
+                    set visible of w to false
+                on error message number code
+                    close w
+                    error message number code
+                end try
+                return id of w
+            end tell
+        end run
+        """
+
+    /// Waits for the window's tab to get a title other than the given placeholders,
+    /// closes the window and returns the last title seen.
+    static let waitScript = """
+        on run argv
+            set polls to (item 2 of argv) as integer
+            set placeholders to items 3 thru -1 of argv
+            tell application id "\(ChromeTabs.bundleIdentifier)"
+                set w to window id ((item 1 of argv) as integer)
+                set tabTitle to ""
+                try
+                    repeat polls times
+                        delay \(pollInterval)
+                        set tabTitle to title of active tab of w
+                        if not (loading of active tab of w) and tabTitle is not in placeholders and tabTitle does not start with "claude.ai/" then exit repeat
+                    end repeat
+                end try
+                try
+                    close w
+                end try
+                return tabTitle
+            end tell
+        end run
+        """
+
+    public static func title(for link: ArtifactLink, timeout: TimeInterval = defaultTimeout) throws -> String {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: ChromeTabs.bundleIdentifier).isEmpty else {
+            throw ArtifactError.chromeNotRunning
+        }
+        let frontmost = NSWorkspace.shared.frontmostApplication
+
+        let windowID = try runAppleScript(openScript, arguments: [link.originalURL], timeout: timeout)
+        if let frontmost, frontmost.bundleIdentifier != ChromeTabs.bundleIdentifier {
+            frontmost.activate()
+        }
+
+        let polls = max(1, Int(timeout / pollInterval))
+        let tabTitle = try runAppleScript(
+            waitScript,
+            arguments: [windowID, String(polls)] + ChromeTabs.placeholders.sorted(),
+            // The script gives up by itself; this only catches Chrome not answering at all.
+            timeout: timeout * 2
+        )
+        guard let title = ChromeTabs.clean(tabTitle) else { throw ArtifactError.titleNotLoaded }
+        return title
+    }
+
+    static func runAppleScript(_ script: String, arguments: [String], timeout: TimeInterval) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script, "--"] + arguments
+
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        process.standardInput = FileHandle.nullDevice
+
+        try process.run()
+
+        let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+
+        let outData = stdout.fileHandleForReading.readDataToEndOfFile()
+        let errData = stderr.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        watchdog.cancel()
+
+        guard process.terminationReason == .exit else {
+            throw ArtifactError.chromeFailed("Google Chrome did not answer in time")
+        }
+        guard process.terminationStatus == 0 else {
+            let detail = String(data: errData, encoding: .utf8) ?? ""
+            throw ArtifactError.chromeFailed(
+                detail.contains("-1743")
+                    ? ChromeTabs.notAllowedMessage
+                    : detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+        return (String(data: outData, encoding: .utf8) ?? "").trimmingCharacters(in: .newlines)
+    }
+}

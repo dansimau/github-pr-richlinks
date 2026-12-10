@@ -53,6 +53,8 @@ struct ChromeTabsTests {
         #expect(ChromeTabs.clean("Claude Artifact") == nil)
         #expect(ChromeTabs.clean("Claude") == nil)
         #expect(ChromeTabs.clean("") == nil)
+        #expect(ChromeTabs.clean("claude.ai/artifact/abc") == nil)
+        #expect(ChromeTabs.clean("Page not found - Claude") == nil)
     }
 
     @Test func picksTheMatchingTab() throws {
