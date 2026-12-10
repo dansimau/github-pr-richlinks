@@ -55,9 +55,10 @@ and rich-text destinations paste
 
 For files shared with "anyone with the link", the title is fetched from Google
 directly, without credentials. Restricted files answer with a 401 or the
-sign-in page instead, so their title is read from the Google Chrome tab that
-has the file open, as for artifacts; if there is no such tab the clipboard is
-left as the plain URL.
+sign-in page instead, so their title comes from Google Chrome in the same
+three steps as for artifacts: an open tab, then Chrome's history, then a hidden
+window that loads the file with your Google session. A file your account
+cannot open, or one that doesn't exist, leaves the clipboard as the plain URL.
 
 ## Requirements
 

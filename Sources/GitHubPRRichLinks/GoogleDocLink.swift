@@ -42,16 +42,22 @@ public struct GoogleDocLink: Equatable, Sendable {
 public enum GoogleDocError: Error, Equatable, CustomStringConvertible {
     case notPublic(String)
     case chromeFailed(String)
+    case chromeNotRunning
     case tabNotFound
     case titleNotLoaded
+    case noUsableTitle(String)
 
     public var description: String {
         switch self {
         case .notPublic(let detail): return "title is not publicly readable (\(detail))"
         case .chromeFailed(let detail): return "could not read Google Chrome's tabs: \(detail)"
+        case .chromeNotRunning:
+            return "file is not public and Google Chrome is not running, so it cannot be loaded to read its title"
         case .tabNotFound:
             return "file is not public and not open in a Google Chrome tab, so its title is unknown"
         case .titleNotLoaded: return "the file's Chrome tab has not loaded its title yet"
+        case .noUsableTitle(let found):
+            return "loading the file in Google Chrome gave no usable title (got \"\(found)\")"
         }
     }
 }
@@ -60,15 +66,35 @@ public enum GoogleDocError: Error, Equatable, CustomStringConvertible {
 public enum GoogleDocs {
     public static let defaultTimeout: TimeInterval = 10
 
-    /// Returns the title of `link`: from Google if the file is readable without signing in,
-    /// otherwise from the Chrome tab that has it open.
-    public static func title(for link: GoogleDocLink, timeout: TimeInterval = defaultTimeout) throws -> String {
+    public typealias Source = (GoogleDocLink) throws -> String
+
+    /// Returns the title of `link`, trying the least intrusive source first: Google itself
+    /// if the file is readable without signing in, then the Chrome tab that has it open,
+    /// then Chrome's history, and finally a hidden Chrome window that loads the file.
+    /// Throws the last source's error if none has the title.
+    public static func title(
+        for link: GoogleDocLink,
+        publicPage: Source = { try publicTitle(for: $0) },
+        openTab: Source = { try ChromeTabs.title(for: $0) },
+        history: (GoogleDocLink) -> String? = { ChromeHistory.title(for: $0) },
+        backgroundWindow: Source = { try ChromeBackgroundWindow.title(for: $0) }
+    ) throws -> String {
         do {
-            return try publicTitle(for: link, timeout: timeout)
+            return try publicPage(link)
         } catch {
             Log.debug("\(link.canonicalURL): \(error); trying Google Chrome's tabs")
-            return try ChromeTabs.title(for: link, timeout: timeout)
         }
+        do {
+            return try openTab(link)
+        } catch {
+            Log.debug("no title from open tabs: \(error)")
+        }
+        if let title = history(link) {
+            Log.info("file is not open in a tab; using its title from Chrome's history")
+            return title
+        }
+        Log.info("file is not open in a tab or in Chrome's history; loading it in a hidden Chrome window")
+        return try backgroundWindow(link)
     }
 
     /// Fetches the file's page without credentials and reads its title.
@@ -126,9 +152,11 @@ public enum GoogleDocs {
 
     // ` - Google Docs`, ` - Google Sheets`, or a localised form such as ` - Google Documenten`.
     private static let siteSuffix = #/\s+[-–—]\s+Google \S+$/#
-    private static let placeholders: Set<String> = [
+    static let placeholders: Set<String> = [
         "", "Google Docs", "Google Sheets", "Google Slides", "Loading…", "Loading...",
     ]
+    /// Titles Google shows instead of a file the signed-in account cannot open.
+    static let errorPages: Set<String> = ["Access Denied", "Page Not Found", "Page not found"]
 
     /// Strips the ` - Google Docs` site suffix from a tab title; returns nil for the
     /// placeholder shown while loading.
@@ -136,7 +164,8 @@ public enum GoogleDocs {
         let title = tabTitle
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacing(siteSuffix, with: "")
-        return placeholders.contains(title) || title.hasPrefix("https://") ? nil : title
+        return placeholders.contains(title) || errorPages.contains(title)
+            || title.hasPrefix("https://") || title.hasPrefix("docs.google.com/") ? nil : title
     }
 
     private static let entity = #/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/#
@@ -168,6 +197,36 @@ extension ChromeTabs {
         guard !matching.isEmpty else { throw GoogleDocError.tabNotFound }
         guard let title = matching.lazy.compactMap({ GoogleDocs.clean(tabTitle: $0.title) }).first else {
             throw GoogleDocError.titleNotLoaded
+        }
+        return title
+    }
+}
+
+extension ChromeHistory {
+    /// Returns the most recently recorded title for `link` across every Chrome profile under `root`.
+    public static func title(for link: GoogleDocLink, root: URL = defaultRoot) -> String? {
+        title(
+            for: Query(
+                urlPrefix: "https://docs.google.com/\(link.kind)/", id: link.id,
+                matches: link.matches(tabURL:), clean: GoogleDocs.clean(tabTitle:)),
+            root: root)
+    }
+}
+
+extension ChromeBackgroundWindow {
+    /// Loads `link` in a hidden Chrome window and returns its title.
+    public static func title(for link: GoogleDocLink, timeout: TimeInterval = defaultTimeout) throws -> String {
+        let tab: ChromeTabs.Tab
+        do {
+            tab = try load(link.originalURL, placeholders: GoogleDocs.placeholders, timeout: timeout)
+        } catch ArtifactError.chromeNotRunning {
+            throw GoogleDocError.chromeNotRunning
+        } catch ArtifactError.chromeFailed(let detail) {
+            throw GoogleDocError.chromeFailed(detail)
+        }
+        // A file the account cannot open redirects to a sign-in or error page.
+        guard link.matches(tabURL: tab.url), let title = GoogleDocs.clean(tabTitle: tab.title) else {
+            throw GoogleDocError.noUsableTitle(tab.title)
         }
         return title
     }

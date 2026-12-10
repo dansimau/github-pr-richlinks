@@ -55,6 +55,18 @@ struct ChromeHistoryTests {
         #expect(ChromeHistory.title(for: link, root: profiles.root) == "Tracker")
     }
 
+    @Test func findsGoogleDocsTitles() throws {
+        defer { profiles.remove() }
+        let doc = GoogleDocLink(originalURL: "https://docs.google.com/document/d/abc/edit", kind: "document", id: "abc")
+        try profiles.addProfile("Default", visits: [
+            ("https://docs.google.com/document/d/abc/edit?tab=t.0", "Roadmap - Google Docs"),
+            ("https://docs.google.com/spreadsheets/d/abc/edit", "A sheet - Google Sheets"),
+            ("https://docs.google.com/document/d/abcdef/edit", "Another doc - Google Docs"),
+            ("https://docs.google.com/document/u/1/d/abc/edit#heading=h.1", "Access Denied"),
+        ])
+        #expect(ChromeHistory.title(for: doc, root: profiles.root) == "Roadmap")
+    }
+
     @Test func returnsNilWhenUnknownOrUnreadable() throws {
         defer { profiles.remove() }
         #expect(ChromeHistory.title(for: link, root: profiles.root) == nil)
@@ -98,6 +110,39 @@ struct ArtifactTitleTests {
             try ArtifactTitle.fetch(
                 link, openTab: { _ in throw ArtifactError.tabNotFound }, history: { _ in nil },
                 backgroundWindow: { _ in throw ArtifactError.chromeNotRunning })
+        }
+    }
+}
+
+@Suite("GoogleDocs title sources")
+struct GoogleDocsTitleSourceTests {
+    let link = GoogleDocLink(originalURL: "https://docs.google.com/document/d/abc/edit", kind: "document", id: "abc")
+    let unused: GoogleDocs.Source = { _ in Issue.record("should not be called"); return "unused" }
+    let noHistory: (GoogleDocLink) -> String? = { _ in Issue.record("should not be called"); return nil }
+
+    @Test func prefersThePublicPage() throws {
+        let title = try GoogleDocs.title(
+            for: link, publicPage: { _ in "Public" }, openTab: unused, history: noHistory, backgroundWindow: unused)
+        #expect(title == "Public")
+    }
+
+    @Test func fallsBackToTabThenHistoryThenBackgroundWindow() throws {
+        let notPublic: GoogleDocs.Source = { _ in throw GoogleDocError.notPublic("HTTP 401") }
+        let noTab: GoogleDocs.Source = { _ in throw GoogleDocError.tabNotFound }
+
+        #expect(try GoogleDocs.title(
+            for: link, publicPage: notPublic, openTab: { _ in "From tab" }, history: noHistory,
+            backgroundWindow: unused) == "From tab")
+        #expect(try GoogleDocs.title(
+            for: link, publicPage: notPublic, openTab: noTab, history: { _ in "From history" },
+            backgroundWindow: unused) == "From history")
+        #expect(try GoogleDocs.title(
+            for: link, publicPage: notPublic, openTab: noTab, history: { _ in nil },
+            backgroundWindow: { _ in "From window" }) == "From window")
+        #expect(throws: GoogleDocError.noUsableTitle("Page Not Found")) {
+            try GoogleDocs.title(
+                for: link, publicPage: notPublic, openTab: noTab, history: { _ in nil },
+                backgroundWindow: { _ in throw GoogleDocError.noUsableTitle("Page Not Found") })
         }
     }
 }

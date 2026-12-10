@@ -36,6 +36,7 @@ public enum ArtifactError: Error, Equatable, CustomStringConvertible {
     case chromeNotRunning
     case tabNotFound
     case titleNotLoaded
+    case noUsableTitle(String)
 
     public var description: String {
         switch self {
@@ -43,6 +44,8 @@ public enum ArtifactError: Error, Equatable, CustomStringConvertible {
         case .chromeNotRunning: return "Google Chrome is not running, so the artifact cannot be loaded to read its title"
         case .tabNotFound: return "artifact is not open in a Google Chrome tab, so its title is unknown"
         case .titleNotLoaded: return "the artifact's Chrome tab has not loaded its title yet"
+        case .noUsableTitle(let found):
+            return "loading the artifact in Google Chrome gave no usable title (got \"\(found)\")"
         }
     }
 }

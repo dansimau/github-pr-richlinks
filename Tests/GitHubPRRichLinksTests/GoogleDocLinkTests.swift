@@ -97,6 +97,9 @@ struct GoogleDocsTests {
         #expect(GoogleDocs.clean(tabTitle: "Google Docs") == nil)
         #expect(GoogleDocs.clean(tabTitle: "https://docs.google.com/document/d/abc/edit") == nil)
         #expect(GoogleDocs.clean(tabTitle: "") == nil)
+        #expect(GoogleDocs.clean(tabTitle: "docs.google.com/document/d/abc/edit") == nil)
+        #expect(GoogleDocs.clean(tabTitle: "Access Denied") == nil)
+        #expect(GoogleDocs.clean(tabTitle: "Page Not Found") == nil)
     }
 
     @Test func picksTheMatchingTab() throws {
